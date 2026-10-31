@@ -17,7 +17,8 @@ func hostMenu(sh *core.Shared, h sshcfg.Host) core.Screen {
 		Crumb:   h.Alias,
 		PopStop: true,
 		Refresh: func(sh *core.Shared, payload any) ([]list.Item, bool) {
-			if _, ok := payload.(ReachMsg); ok {
+			switch payload.(type) {
+			case ReachMsg, HostsMsg:
 				return hostMenuItems(sh, h), true
 			}
 			return nil, false
@@ -27,6 +28,11 @@ func hostMenu(sh *core.Shared, h sshcfg.Host) core.Screen {
 
 func hostMenuItems(sh *core.Shared, h sshcfg.Host) []list.Item {
 	c := Of(sh)
+	current, ok := c.Host(h.Alias)
+	if !ok {
+		return []list.Item{components.Item{Name: "Host no longer configured", Desc: h.Alias}}
+	}
+	h = current
 
 	items := []list.Item{
 		components.Item{

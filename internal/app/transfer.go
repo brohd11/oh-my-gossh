@@ -77,9 +77,10 @@ func transferTask(sh *core.Shared, h sshcfg.Host, dest string) core.Screen {
 	paths := append([]string(nil), c.Paths...) // snapshot: the task outlives this call
 	// Same reason ssh gets -F: scp must resolve the alias against the file we parsed.
 	base := c.SSHArgs()
+	dial := c.dial
 
 	run := func(ctx context.Context, sh *core.Shared, report func(string, ...any), done chan<- core.TaskEvent) {
-		done <- runTransfer(ctx, h, dest, paths, base, report)
+		done <- runTransfer(ctx, h, dest, paths, base, report, dial)
 	}
 
 	return components.NewStayTask(
@@ -95,9 +96,14 @@ func transferTask(sh *core.Shared, h sshcfg.Host, dest string) core.Screen {
 
 // runTransfer checks the host, creates the destination and scps each path. There are no
 // per-file existence checks; scp's overwrite behavior applies.
-func runTransfer(ctx context.Context, h sshcfg.Host, dest string, paths, base []string, report func(string, ...any)) core.TaskEvent {
+func runTransfer(ctx context.Context, h sshcfg.Host, dest string, paths, base []string, report func(string, ...any), dial dialFunc) core.TaskEvent {
 	// Fail before copying rather than letting each scp time out in turn.
-	if probe(h) != Up {
+	reach := probe(ctx, h, dial)
+	if ctx.Err() != nil {
+		report("aborted")
+		return core.TaskEvent{Done: true}
+	}
+	if reach != Up {
 		report("%s is not reachable on port %s", h.HostName, h.Port)
 		return core.TaskEvent{Done: true}
 	}

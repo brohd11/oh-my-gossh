@@ -1,7 +1,7 @@
 package app
 
 import (
-	"sync"
+	"context"
 
 	"github.com/brohd11/oh-my-gossh/internal/sshcfg"
 
@@ -29,10 +29,13 @@ type Ctx struct {
 	// was opened with no selection, so only the selection-free ops are shown.
 	Paths []string
 
-	// reach maps a host alias to its last probe result. Written by the sweep goroutine
-	// and read by the list rows on the update loop, so it is mutex-guarded.
-	mu    sync.RWMutex
-	reach map[string]Reachability
+	// Only the UI thread reads/writes results and ownership. Workers capture the
+	// dial function and shared limiter, and never access this mutable state.
+	reach       map[string]Reachability
+	sweepGen    uint64
+	sweepCancel context.CancelFunc
+	probeSlots  chan struct{}
+	dial        dialFunc // nil uses net.Dialer.DialContext
 }
 
 // New loads the ssh config. A load failure is shown in the header, not fatal.
@@ -66,6 +69,21 @@ func (c *Ctx) Load(configPath string) {
 	if err != nil {
 		return // keep whatever we had rather than emptying the list
 	}
+	c.cancelSweep()
+	previous := make(map[string]sshcfg.Host, len(c.Hosts))
+	for _, h := range hostSnapshot(c.Hosts) {
+		previous[h.Alias] = h
+	}
+	reach := make(map[string]Reachability)
+	for _, h := range hostSnapshot(hosts) {
+		old, known := previous[h.Alias]
+		if known && old.HostName == h.HostName && old.Port == h.Port {
+			if result, ok := c.reach[h.Alias]; ok {
+				reach[h.Alias] = result
+			}
+		}
+	}
+	c.reach = reach
 	c.Hosts = hosts
 }
 
@@ -91,23 +109,21 @@ func (c *Ctx) Host(alias string) (sshcfg.Host, bool) {
 
 // Reach reports the last probe result for a host (Unknown when never probed).
 func (c *Ctx) Reach(alias string) Reachability {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
 	return c.reach[alias]
 }
 
-// setReach records a probe result. Called from the sweep goroutine.
-func (c *Ctx) setReach(alias string, r Reachability) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.reach == nil {
-		c.reach = map[string]Reachability{}
-	}
-	c.reach[alias] = r
-}
-
-// Receive rebuilds the cached root on a theme change.
+// Receive applies owned results before broadcasting a separate view notification:
+// the router visits screens before the app when delivering the raw completion.
 func (c *Ctx) Receive(sh *core.Shared, payload any) core.Action {
+	if m, ok := payload.(sweepDoneMsg); ok {
+		if m.owner != c || m.gen != c.sweepGen || c.sweepCancel == nil {
+			return core.Action{}
+		}
+		c.sweepCancel()
+		c.sweepCancel = nil
+		c.reach = m.results
+		return core.PropagateAll(ReachMsg{})
+	}
 	return core.OnThemeChange(payload)
 }
 

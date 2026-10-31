@@ -34,7 +34,7 @@ func TestHostRootDensityRefreshAndShortcuts(t *testing.T) {
 		t.Fatal("host-menu density must propagate back to the root")
 	}
 	root.List().SetFilterText("demo")
-	c.setReach("demo", Up)
+	c.reach = map[string]Reachability{"demo": Up}
 	step(core.PropagateAll(ReachMsg{}))
 	if root.List().FilterValue() != "demo" || !strings.Contains(components.SelectedTitle(root.List()), Up.Marker()) {
 		t.Fatal("reachability refresh must retain populated filters and update markers")

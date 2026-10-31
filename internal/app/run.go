@@ -11,8 +11,10 @@ import (
 // Run launches the gossh TUI. paths is the argv selection (may be empty); configPath
 // overrides ~/.ssh/config.
 func Run(paths []string, configPath, version string) error {
+	c := New(paths, configPath, version)
+	defer c.cancelSweep()
 	return bubblestack.Run(bubblestack.Config{
-		App:    New(paths, configPath, version),
+		App:    c,
 		Header: Header,
 		Output: components.NewLogPane(),
 		Status: components.NewStatusLine(),

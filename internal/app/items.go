@@ -75,6 +75,7 @@ func hostItems(sh *core.Shared) []list.Item {
 // opens the host menu. Transfer is bound only with a selection.
 func hostRow(sh *core.Shared, h sshcfg.Host) components.Item {
 	return components.Item{
+		Key:    h.Alias,
 		Name:   h.Alias + Of(sh).Reach(h.Alias).Marker(),
 		Desc:   hostDesc(h),
 		Filter: h.Alias + " " + h.HostName,
